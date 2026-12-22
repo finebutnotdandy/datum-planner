@@ -468,7 +468,8 @@ const jobDate=(p,id)=>p.date||isoDate(jobStart(id||p.id)||p.updated||Date.now())
 /* ---------- address autocomplete ---------- */
 // Which country to search: the one picked in Settings, otherwise worked out from the device's time zone.
 const COUNTRIES=(()=>{const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ',out=[];try{const n=new Intl.DisplayNames('en',{type:'region',fallback:'none'});
-  for(const a of A)for(const b of A){const c=a+b;if(['UK','EU','EZ','UN','ZZ','XA','XB','QO'].includes(c))continue;let nm;try{nm=n.of(c)}catch(_){}if(nm)out.push([c,nm])}}catch(_){}
+  for(const a of A)for(const b of A){const c=a+b;if(['EU','EZ','UN','ZZ','XA','XB','QO'].includes(c))continue;let nm;try{if(new Intl.Locale('und-'+c).region!==c)continue;nm=n.of(c)}catch(_){}   // skips retired codes such as DD
+    if(nm)out.push([c,nm])}}catch(_){}
   return out.sort((x,y)=>x[1].localeCompare(y[1]))})();
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(_){return''}})();
 const autoCountry=(()=>{for(const[c]of COUNTRIES){try{const l=new Intl.Locale('und-'+c),z=l.getTimeZones?l.getTimeZones():l.timeZones;if(z&&z.includes(TZ))return c}catch(_){}}
