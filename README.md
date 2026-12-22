@@ -18,7 +18,7 @@ Datum Planner is a free, open source web app made by a working floorplanner. Dra
 
 ## Use it
 
-Open the app in Chrome on an Android tablet or a computer, then choose **Install app** or **Add to Home screen**.
+**[Open Datum Planner](https://finebutnotdandy.github.io/datum-planner/)** in Chrome on an Android tablet or a computer, then choose **Install app** or **Add to Home screen**.
 
 Bluetooth needs a browser that supports Web Bluetooth, and a secure (https) address. In Brave you may need to turn on the Web Bluetooth setting. Without Bluetooth you can still type measurements in.
 
@@ -39,7 +39,7 @@ When you change the app, also change `CACHE_VERSION` in `sw.js` so that people g
 
 ## Address search
 
-Address suggestions come from the public [Photon](https://photon.komoot.io) server, using data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. That server is shared and limits heavy use. If your copy gets busy, run your own Photon server and change the address in `index.html`.
+Address suggestions come from the public [Photon](https://photon.komoot.io) server, using data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. The app searches the country your device is set to, which you can change in Settings. That server is shared and limits heavy use. If your copy gets busy, run your own Photon server and change the address in `index.html`.
 
 ## Privacy
 

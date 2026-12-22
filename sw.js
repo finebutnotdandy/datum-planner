@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Datum Dimensions
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bump CACHE_VERSION on every deploy that should force clients to refresh.
-const CACHE_VERSION = 'fpsketch-v' + '20261223-3';
+const CACHE_VERSION = 'fpsketch-v' + '20261223-4';
 const CORE_ASSETS = [
   './',
   './index.html',

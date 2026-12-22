@@ -244,6 +244,7 @@ details summary{font-size:13px;color:var(--muted);cursor:pointer;padding:6px 0}
         <select id="sScale"><option value="0.1">0.1 m</option><option value="0.25">0.25 m</option><option value="0.5">0.5 m</option><option value="1">1 m</option></select></div>
       <div class="row"><label>Measurements in</label>
         <select id="sUnit"><option value="m">metres</option><option value="mm">millimetres</option></select></div>
+      <div class="row"><label>Address search in</label><select id="sCountry" style="min-width:0;flex:1"></select></div>
       <div class="row"><label>Ink</label>
         <button class="sw" data-c="#2b2b2b" style="background:#2b2b2b"></button>
         <button class="sw" data-c="#1a5fb4" style="background:#1a5fb4"></button>
@@ -268,7 +269,7 @@ details summary{font-size:13px;color:var(--muted);cursor:pointer;padding:6px 0}
       </div>
       <input type="file" id="bgIn" accept="image/*" style="display:none">
       <h4>About</h4>
-      <div class="stinfo">&copy; 2026 Datum Dimensions. Free, open source software under the GNU General Public License, version 3 or later. You can use, share and change it under that licence. It comes with no warranty, so check important measurements yourself.<br><br>Privacy: your jobs stay on this device. When you type a property address online, what you type is sent to photon.komoot.io to look up suggestions. Address data &copy; OpenStreetMap contributors.</div>
+      <div class="stinfo">&copy; 2026 Datum Dimensions. Free, open source software under the GNU General Public License, version 3 or later. You can use, share and change it under that licence. It comes with no warranty, so check important measurements yourself. Source code: <a href="https://github.com/finebutnotdandy/datum-planner" target="_blank" rel="noopener">github.com/finebutnotdandy/datum-planner</a><br><br>Privacy: your jobs stay on this device. When you type a property address online, what you type, your country and a rough area (from your time zone or the last address you picked) are sent to photon.komoot.io to look up suggestions. Address data &copy; OpenStreetMap contributors.</div>
     </div>
 
     <div id="fPanel" class="panel">
@@ -465,11 +466,47 @@ const isoDate=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad2(d.getMonth
 const parseIso=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||'');return m?{y:+m[1],mo:+m[2],d:+m[3]}:null};
 const jobDate=(p,id)=>p.date||isoDate(jobStart(id||p.id)||p.updated||Date.now());
 /* ---------- address autocomplete ---------- */
-function fmtAddr(pr){
-  const st=[pr.housenumber,pr.street||(pr.type==='street'?pr.name:'')].filter(Boolean).join(' ');
-  const sub=pr.locality||pr.district||pr.city||'';
-  const head=st||pr.name||'';
-  return [head,[sub,pr.state,pr.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+// Which country to search: the one picked in Settings, otherwise worked out from the device's time zone.
+const COUNTRIES=(()=>{const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ',out=[];try{const n=new Intl.DisplayNames('en',{type:'region',fallback:'none'});
+  for(const a of A)for(const b of A){const c=a+b;if(['UK','EU','EZ','UN','ZZ','XA','XB','QO'].includes(c))continue;let nm;try{nm=n.of(c)}catch(_){}if(nm)out.push([c,nm])}}catch(_){}
+  return out.sort((x,y)=>x[1].localeCompare(y[1]))})();
+const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(_){return''}})();
+const autoCountry=(()=>{for(const[c]of COUNTRIES){try{const l=new Intl.Locale('und-'+c),z=l.getTimeZones?l.getTimeZones():l.timeZones;if(z&&z.includes(TZ))return c}catch(_){}}
+  const m=/-([A-Z]{2})\b/.exec(navigator.language||'');return m?m[1]:''})();
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(_){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
+const country=()=>{const v=lsGet('fpsketch.country');return v===null?autoCountry:v==='any'?'':v};
+const countryName=c=>(COUNTRIES.find(x=>x[0]===c)||[c,c])[1];
+const PHOTON='https://photon.komoot.io/api/?lang=en';
+// Rough area to favour: near the last address picked, otherwise the time zone's main city.
+async function nearArea(signal){
+  const c=country();try{const n=JSON.parse(lsGet('fpsketch.near')||'null');if(n&&n.c===c)return n}catch(_){}
+  const city=(TZ.split('/').pop()||'').replace(/_/g,' ');if(!c||c!==autoCountry||!city)return null;
+  try{const r=await fetch(PHOTON+'&limit=1&countrycode='+c+'&q='+encodeURIComponent(city),{signal});if(!r.ok)return null;
+    const f=((await r.json()).features||[])[0];return f?setNear(f.geometry.coordinates,c):null}
+  catch(e){if(e.name==='AbortError')throw e;return null}
+}
+function setNear(co,c){const n={c,lon:Math.round(co[0]*10)/10,lat:Math.round(co[1]*10)/10};lsSet('fpsketch.near',JSON.stringify(n));return n}
+const AU={'New South Wales':'NSW','Victoria':'VIC','Queensland':'QLD','South Australia':'SA','Western Australia':'WA','Tasmania':'TAS','Northern Territory':'NT','Australian Capital Territory':'ACT'};
+// Split "5/12 Smith St" into what was typed (5/12), the street number (12) and the rest
+function splitNum(q){const m=/^((?:(?:unit|flat|apt|u|shop)\s*)?\d+[a-z]?(?:\s*[\/,-]\s*\d+[a-z]?)*)\s+(\S.*)$/i.exec(q);
+  return m?{typed:m[1].replace(/\s*([\/,-])\s*/g,'$1'),num:m[1].split(/[\/,]/).pop().trim(),rest:m[2]}:null}
+const plain=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N} ]/gu,'');
+function fmtAddr(pr,num){
+  const st=[num||pr.housenumber,pr.street||(pr.type==='street'?pr.name:'')].filter(Boolean).join(' ');
+  const sub=pr.locality||pr.district||pr.city||'',state=pr.countrycode==='AU'?AU[pr.state]||pr.state:pr.state;
+  return [st||pr.name||'',[sub,state,pr.postcode].filter(Boolean).join(' '),country()?'':pr.country].filter(Boolean).join(', ');
+}
+// Turn the service's answers into a tidy list. When a number was typed, keep streets that match and use that number,
+// because the map often knows the street but not every house on it.
+function addrList(features,q){
+  const n=splitNum(q),words=n?plain(n.rest).split(' ').filter(w=>w.length>2):[],good=[],rest=[],seen=new Set();
+  for(const f of features||[]){const pr=f.properties||{},street=pr.street||(pr.type==='street'?pr.name:'');
+    if(!['house','street','building','other'].includes(pr.type)&&!pr.housenumber&&!pr.street)continue;
+    const hit=!!(n&&street&&words.some(w=>plain(street).includes(w))),v=fmtAddr(pr,hit?n.typed:'');
+    if(!v||seen.has(v))continue;seen.add(v);
+    (hit?good:rest).push({v,co:f.geometry&&f.geometry.coordinates,exact:hit&&plain(pr.housenumber)===plain(n.num)})}
+  good.sort((a,b)=>b.exact-a.exact);
+  return (good.length?good:rest).slice(0,6);
 }
 async function pastAddresses(q){let idx={};try{idx=(await kvGet('idx'))||{}}catch(_){}
   const ql=q.toLowerCase(),seen=new Set();
@@ -479,13 +516,13 @@ function attachAC(inp,onPick){
   const list=document.createElement('div');list.className='acl';wrap.append(list);
   let tm=0,ctl=null,items=[],hi=-1,seq=0;
   const close=()=>{list.classList.remove('show');hi=-1};
-  const pick=v=>{inp.value=v;close();if(onPick)onPick(v)};
+  const pick=(v,co)=>{inp.value=v;close();seq++;if(co)setNear(co,country());if(onPick)onPick(v)};
   function render(past,found,note){
     list.textContent='';items=[];
-    const add=(v,sub)=>{const d=document.createElement('div');d.textContent=v;if(sub){const sm=document.createElement('small');sm.textContent=sub;d.append(sm)}
-      d.onpointerdown=e=>{e.preventDefault();pick(v)};list.append(d);items.push(d)};
+    const add=(v,sub,co)=>{const d=document.createElement('div');d.textContent=v;d._co=co;if(sub){const sm=document.createElement('small');sm.textContent=sub;d.append(sm)}
+      d.onpointerdown=e=>{e.preventDefault();pick(v,co)};list.append(d);items.push(d)};
     past.forEach(v=>add(v,'Previous job'));
-    found.filter(v=>!past.includes(v)).forEach(v=>add(v));
+    found.filter(f=>!past.includes(f.v)).forEach(f=>add(f.v,'',f.co));
     if(note){const n=document.createElement('div');n.className='note';n.textContent=note;list.append(n)}
     list.classList.toggle('show',list.childNodes.length>0);hi=-1;
   }
@@ -494,21 +531,18 @@ function attachAC(inp,onPick){
     const past=await pastAddresses(q);if(my!==seq)return;render(past,[],'Searching…');
     if(ctl)ctl.abort();ctl=new AbortController();
     try{
-      const u='https://photon.komoot.io/api/?limit=8&lang=en&q='+encodeURIComponent(q);
+      const c=country(),near=await nearArea(ctl.signal),n=splitNum(q);if(my!==seq)return;
+      const u=PHOTON+'&limit=15'+(c?'&countrycode='+c:'')+(near?'&lat='+near.lat+'&lon='+near.lon:'')+'&q='+encodeURIComponent(n?n.num+' '+n.rest:q);
       const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);const j=await r.json();
-      if(my!==seq)return;
-      const seen=new Set(),found=[];
-      for(const f of j.features||[]){const pr=f.properties||{};
-        if(!['house','street','building','other'].includes(pr.type)&&!pr.housenumber&&!pr.street)continue;
-        const v=fmtAddr(pr);if(v&&!seen.has(v)){seen.add(v);found.push(v)}}
-      render(past,found.slice(0,6),found.length?'Address data © OpenStreetMap contributors':past.length?'':'No match yet. Keep typing, or use the address as you typed it');
-    }catch(e){if(e.name==='AbortError'||my!==seq)return;render(past,[],past.length?'':'Address lookup needs internet. You can still type the address yourself')}
+      if(my!==seq)return;const found=addrList(j.features,q);
+      render(past,found,found.length?'Address data © OpenStreetMap contributors':past.length?'':'No match'+(c?' in '+countryName(c)+' (change the country in Settings)':'')+'. Keep typing, or use the address as you typed it');
+    }catch(e){if(e.name==='AbortError'||my!==seq)return;render(past,[],past.length?'':navigator.onLine===false?'Address search needs internet. You can still type the address yourself':'Address search is not answering right now. You can still type the address yourself')}
   }
   inp.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(lookup,300)});
   inp.addEventListener('keydown',e=>{
     if(!list.classList.contains('show')||!items.length)return;
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hi=(hi+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;items.forEach((d,i)=>d.classList.toggle('hi',i===hi))}
-    else if(e.key==='Enter'&&hi>=0){e.preventDefault();pick(items[hi].firstChild.textContent)}
+    else if(e.key==='Enter'&&hi>=0){e.preventDefault();pick(items[hi].firstChild.textContent,items[hi]._co)}
     else if(e.key==='Escape')close();
   });
   inp.addEventListener('blur',()=>setTimeout(close,150));
@@ -2038,6 +2072,8 @@ $('#bRenamePg').onclick=renameProjectPage;
 $('#bDelPg').onclick=deletePage;$('#pDel').onclick=deletePage;$('#bRestorePg').onclick=restorePage;
 function initUI(){
   document.querySelectorAll('.panel').forEach(pn=>{const x=document.createElement('button');x.className='x';x.textContent='\u00d7';x.setAttribute('aria-label','Close');x.onclick=()=>pn.classList.remove('show');pn.prepend(x)});
+  {const el=$('#sCountry');for(const[c,n]of[['any','Any country'],...COUNTRIES]){const o=document.createElement('option');o.value=c;o.textContent=n;el.append(o)}
+    el.value=country()||'any';el.onchange=()=>lsSet('fpsketch.country',el.value)}
   $('#sUnit').value=S.unit;$('#sWidth').value=String(S.width);
   $('#cSnap').checked=S.snap;$('#sWall').value=String(S.wallTh);$('#cFinger').checked=S.fingerDraw;$('#cResize').checked=S.resize;
   document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x.dataset.c===S.color));
