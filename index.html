@@ -494,7 +494,8 @@ function splitNum(q){const m=/^((?:(?:unit|flat|apt|u|shop)\s*)?\d+[a-z]?(?:\s*[
 const plain=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N} ]/gu,'');
 function fmtAddr(pr,num){
   const st=[num||pr.housenumber,pr.street||(pr.type==='street'?pr.name:'')].filter(Boolean).join(' ');
-  const sub=pr.locality||pr.district||pr.city||'',state=pr.countrycode==='AU'?AU[pr.state]||pr.state:pr.state;
+  const oz=pr.countrycode==='AU'||pr.countrycode==='NZ';   // here the suburb goes in an address; elsewhere it is the city
+  const sub=(oz?pr.district||pr.city:pr.city||pr.district)||pr.locality||'',state=pr.countrycode==='AU'?AU[pr.state]||pr.state:pr.state;
   return [st||pr.name||'',[sub,state,pr.postcode].filter(Boolean).join(' '),country()?'':pr.country].filter(Boolean).join(', ');
 }
 // Turn the service's answers into a tidy list. When a number was typed, keep streets that match and use that number,
